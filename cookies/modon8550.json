@@ -1,0 +1,112 @@
+[
+  {
+    "name": "datr",
+    "value": "yIIcat3C_MJOvDJSfn_o7g_T",
+    "domain": ".instagram.com",
+    "path": "/",
+    "expires": 1814813384,
+    "httpOnly": true,
+    "secure": true,
+    "sameSite": "None"
+  },
+  {
+    "name": "ig_did",
+    "value": "F2D9335D-4821-42B5-8ADC-F9A0C8C6409F",
+    "domain": ".instagram.com",
+    "path": "/",
+    "expires": 1811789384,
+    "httpOnly": true,
+    "secure": true,
+    "sameSite": "None"
+  },
+  {
+    "name": "mid",
+    "value": "ahyCyAALAAEWLnhftRgxqq8g1yt-",
+    "domain": ".instagram.com",
+    "path": "/",
+    "expires": 1814813384,
+    "httpOnly": true,
+    "secure": true,
+    "sameSite": "None"
+  },
+  {
+    "name": "ps_l",
+    "value": "1",
+    "domain": ".instagram.com",
+    "path": "/",
+    "expires": 1814813395,
+    "httpOnly": true,
+    "secure": true,
+    "sameSite": "Lax"
+  },
+  {
+    "name": "ps_n",
+    "value": "1",
+    "domain": ".instagram.com",
+    "path": "/",
+    "expires": 1814813395,
+    "httpOnly": true,
+    "secure": true,
+    "sameSite": "None"
+  },
+  {
+    "name": "sessionid",
+    "value": "23767379980%3A2ByNcJnxn2CaOe%3A0%3AAYgTXOlHaDrfQSfglALbwM6E-_FUZx9iBrZyIy1COg",
+    "domain": ".instagram.com",
+    "path": "/",
+    "expires": 1811789451,
+    "httpOnly": true,
+    "secure": true,
+    "sameSite": "None"
+  },
+  {
+    "name": "wd",
+    "value": "1535x700",
+    "domain": ".instagram.com",
+    "path": "/",
+    "expires": 1780899889,
+    "httpOnly": false,
+    "secure": true,
+    "sameSite": "Lax"
+  },
+  {
+    "name": "csrftoken",
+    "value": "ED72kCCLXUAMMuXqG28iEEpzljt0wz6q",
+    "domain": ".instagram.com",
+    "path": "/",
+    "expires": 1814855089,
+    "httpOnly": false,
+    "secure": true,
+    "sameSite": "None"
+  },
+  {
+    "name": "ds_user_id",
+    "value": "23767379980",
+    "domain": ".instagram.com",
+    "path": "/",
+    "expires": 1788071089,
+    "httpOnly": false,
+    "secure": true,
+    "sameSite": "None"
+  },
+  {
+    "name": "rur",
+    "value": "\"CCO\\05423767379980\\0541811831089:01ff0d93e4594663a8a3e3431a4a723e2a18a7e0c50bf18a79016fcf75835b4f18b84401\"",
+    "domain": ".instagram.com",
+    "path": "/",
+    "expires": -1,
+    "httpOnly": true,
+    "secure": true,
+    "sameSite": "Lax"
+  },
+  {
+    "name": "fr",
+    "value": "0XEXvggbToRFnIpcb.AWcUZIxUoz5ra67KK3SN7U37kb1YfOugs4IBwlKNXvaVmJC-Fs8.BqHJwk..AAA.0.0.BqHMiZ.AWdQuOuzv0IZYJSsV0cdWiSSagk",
+    "domain": ".facebook.com",
+    "path": "/",
+    "expires": 1788047256,
+    "httpOnly": true,
+    "secure": true,
+    "sameSite": "None"
+  }
+]
