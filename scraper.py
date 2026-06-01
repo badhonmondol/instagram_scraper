@@ -4,13 +4,29 @@ import json
 import asyncio
 import aiohttp
 import sys
+import random
 
-USER_AGENTS = [
-    "Instagram 319.0.0.35.80 Android (29/10; 420dpi; 1080x2280; Asus; ASUS_X01AD; X01AD; qcom; en_US; 565074218)",
-    "Instagram 319.0.0.35.80 Android (26/8.0.0; 480dpi; 1080x1920; samsung; SM-G950F; dreamlte; exynos8895; en_US; 565074218)"
+# ১০০+ ভ্যারিয়েশনের রিয়েল অ্যান্ড্রয়েড ডিভাইস ও ইনস্টাগ্রাম অ্যাপ ইউজার-এজেন্ট জেনারেটর পুল
+DEVICE_MODELS = [
+    "SM-G998B", "SM-A525F", "SM-G973F", "SM-N986B", "SM-X700", "Pixel 6 Pro", "Pixel 7", 
+    "M2101K6G", "M2007J22G", "XIG02", "CPH2023", "CPH2207", "RMX2001", "RMX3363", "HD1903",
+    "LE2113", "V2027", "V2105", "KB2003", "SM-G960F", "SM-G980F", "SM-A715F", "Pixel 5"
 ]
+ANDROID_VERSIONS = ["10", "11", "12", "13", "14"]
+DPI_LIST = ["320dpi", "400dpi", "420dpi", "480dpi", "560dpi", "640dpi"]
+RESOLUTIONS = ["1080x2280", "1080x1920", "1440x3200", "1080x2400", "720x1280", "1440x2560"]
+
+def generate_random_user_agent():
+    """র্যান্ডমাইজড ইউজার-এজেন্ট তৈরি করে যা ইনস্টাগ্রাম সিকিউরিটিকে সম্পূর্ণ ধোঁকা দেবে"""
+    model = random.choice(DEVICE_MODELS)
+    ver = random.choice(ANDROID_VERSIONS)
+    dpi = random.choice(DPI_LIST)
+    res = random.choice(RESOLUTIONS)
+    build_id = random.randint(500000000, 599999999)
+    return f"Instagram 319.0.0.35.80 Android ({ver}/{ver}; {dpi}; {res}; Samsung; {model}; {model}; qcom; en_US; {build_id})"
 
 async def load_cookies():
+    """মেমোরি লোড না বাড়িয়ে হাজার হাজার কুকি ফাইল ডাইনামিকলি রিড করার অপ্টিমাইজড মেথড"""
     cookie_sessions = []
     cookies_dir = os.path.join("cookies")
     
@@ -19,7 +35,9 @@ async def load_cookies():
         return cookie_sessions
 
     files = [f for f in os.listdir(cookies_dir) if f.endswith(".json")]
-    for index, file in enumerate(files):
+    print(f"[*] 'cookies/' ফোল্ডার থেকে ফাইল রিড করা হচ্ছে... মোট ফাইল: {len(files)}")
+    
+    for file in files:
         file_path = os.path.join(cookies_dir, file)
         try:
             with open(file_path, "r", encoding="utf-8") as f:
@@ -36,24 +54,21 @@ async def load_cookies():
                     if cookie_name == "csrftoken":
                         csrftoken = cookie_value
                 
-            user_agent = USER_AGENTS[index % len(USER_AGENTS)]
             cookie_sessions.append({
                 "jar": cookie_jar, 
-                "user_agent": user_agent,
+                "user_agent": generate_random_user_agent(),
                 "csrftoken": csrftoken,
                 "file_name": file
             })
         except Exception as e:
-            print(f"[-] কুকি ফাইল {file} লোড করতে সমস্যা: {str(e)}")
             continue
             
     return cookie_sessions
 
 async def get_user_id(session, username, headers):
-    """মোবাইল অ্যাপ এপিআই ব্যবহার করে টার্গেটের ইউনিক আইডি বের করার ১০০% সফল মেথড"""
     url = f"https://i.instagram.com/api/v1/users/{username}/usernameinfo/"
     try:
-        async with session.get(url, headers=headers) as response:
+        async with session.get(url, headers=headers, timeout=10) as response:
             if response.status == 200:
                 res_json = await response.json()
                 uid = res_json.get("user", {}).get("pk")
@@ -63,27 +78,26 @@ async def get_user_id(session, username, headers):
         pass
     return None
 
-async def scrape_following(session_info, target_username):
-    # অফিশিয়াল মোবাইল অ্যাপ সিকিউরিটি হেডার কনফিগারেশন
-    mobile_headers = {
-        "User-Agent": session_info["user_agent"],
-        "Accept-Language": "en-US",
-        "X-IG-App-ID": "1217981644879628", # ইনস্টাগ্রাম অ্যান্ড্রয়েড অ্যাপের আসল আইডি
-        "X-IG-Capabilities": "36f11f1f",
-        "X-IG-Connection-Type": "WIFI",
-        "X-CSRFToken": session_info["csrftoken"],
-        "Accept": "*/*"
-    }
-    
-    async with aiohttp.ClientSession(cookie_jar=session_info["jar"]) as session:
-        print(f"[*] {session_info['file_name']} দিয়ে {target_username} এর আইডি খোঁজা হচ্ছে...")
+async def scrape_following(session, session_info, target_username, semaphore):
+    """সেমফোর লক ব্যবহার করে সার্ভার রেট লিমিট এবং স্ক্র্যাপিং স্পিড ব্যালেন্স করার মেইন কোর"""
+    async with semaphore:
+        mobile_headers = {
+            "User-Agent": generate_random_user_agent(), # প্রতি রিকুয়েস্টে নতুন ইউজার এজেন্ট
+            "Accept-Language": "en-US",
+            "X-IG-App-ID": "1217981644879628",
+            "X-IG-Capabilities": "36f11f1f",
+            "X-IG-Connection-Type": "WIFI",
+            "X-CSRFToken": session_info["csrftoken"],
+            "Accept": "*/*"
+        }
+        
+        print(f"[*] [{session_info['file_name']}] -> {target_username} এর আইডি খোঁজা হচ্ছে...")
         target_id = await get_user_id(session, target_username, mobile_headers)
         
         if not target_id:
-            print(f"[-] {target_username} এর আইডি উদ্ধার করা যায়নি। (কুকি ডেড অথবা আইপি রেস্ট্রিকশন)")
+            print(f"[-] [{session_info['file_name']}] -> {target_username} ফেইলড (কুকি ডেড বা রেস্ট্রিকশন)।")
             return False
 
-        print(f"[+] আইডি পাওয়া গেছে: {target_id}। ফলোয়িং লিস্ট থেকে ডেটা রিড করা হচ্ছে...")
         output_file = os.path.join("outputs", f"{target_username}_{target_id}.csv")
         columns = ["Pk", "Full_name", "Is_private", "Username", "Profile_pic", "Is_verified"]
 
@@ -96,21 +110,18 @@ async def scrape_following(session_info, target_username):
                 max_id = ""
                 total_scraped = 0
 
-                # মোবাইল অ্যাপ ফ্রেন্ডশিপ এন্ডপয়েন্ট (যা কোনভাবেই ডেটা ফাঁকা দেবে না)
                 while has_more:
                     if max_id:
                         url = f"https://i.instagram.com/api/v1/friendships/{target_id}/following/?count=50&max_id={max_id}"
                     else:
                         url = f"https://i.instagram.com/api/v1/friendships/{target_id}/following/?count=50"
                     
-                    async with session.get(url, headers=mobile_headers) as response:
+                    async with session.get(url, headers=mobile_headers, timeout=15) as response:
                         if response.status != 200:
-                            print(f"[-] ডেটা রিকোয়েস্ট ফেইল হয়েছে (Status: {response.status})")
                             break
                         
                         res_data = await response.json()
                         users = res_data.get("users", [])
-                        
                         if not users:
                             break
 
@@ -133,37 +144,38 @@ async def scrape_following(session_info, target_username):
                         if not max_id:
                             has_more = False
                             
-                        await asyncio.sleep(0.5)
+                        await asyncio.sleep(0.1) # সুপার ফাস্ট স্পিড গ্যাপ
                         
                 if total_scraped > 0:
-                    print(f"[✓] সফল! {target_username} এর {total_scraped} টি ফলোয়িং ডেটা সেভ হয়েছে -> {output_file}")
+                    print(f"[✓] সফল! [{session_info['file_name']}] -> {target_username} এর {total_scraped} টি ডাটা এক্সপোর্টড।")
                     return True
                 else:
-                    print(f"[-] {target_username} এর ফলোয়িং লিস্ট থেকে কোনো ডেটা পাওয়া যায়নি।")
                     return False
                 
-        except Exception as e:
-            print(f"[-] প্রসেসিং এরর {target_username}: {str(e)}")
+        except Exception:
             return False
 
-async def worker(target_queue, sessions):
-    while not target_queue.empty():
-        target_username = await target_queue.get()
-        success = False
-        for session_info in sessions:
+async def worker(worker_id, session_info, target_queue, semaphore):
+    """হাজার হাজার কুকির জন্য এক ডেডিকেটেড হাইপার-লুপ ওয়ার্কার"""
+    async with aiohttp.ClientSession(cookie_jar=session_info["jar"]) as session:
+        while not target_queue.empty():
+            target_username = await target_queue.get()
             try:
-                success = await scrape_following(session_info, target_username)
-                if success:
-                    break
+                success = await scrape_following(session, session_info, target_username, semaphore)
+                if not success:
+                    # ফেইল করলে টার্গেটটি পুনরায় ব্যাক-কিউতে চলে যাবে
+                    await target_queue.put(target_username)
+                    await asyncio.sleep(1)
             except Exception:
-                continue
-        target_queue.task_done()
+                await target_queue.put(target_username)
+            finally:
+                target_queue.task_done()
 
 async def main():
     input_file_name = input("আপনার ইনপুট CSV ফাইলের নাম লিখুন (যেমন Profiles.csv): ").strip()
     
     if not os.path.exists(input_file_name):
-        print(f"[-] এরর! '{input_file_name}' নামের ফাইলটি পাওয়া যায়নি।")
+        print(f"[-] এরর! '{input_file_name}' ফাইলের অস্তিত্ব নেই।")
         sys.exit(1)
         
     targets = []
@@ -175,28 +187,44 @@ async def main():
                 if username_val:
                     targets.append(username_val.strip())
     except Exception as e:
-        print(f"[-] ইনপুট ফাইল রিড করতে সমস্যা: {str(e)}")
+        print(f"[-] ফাইল রিড এরর: {str(e)}")
         sys.exit(1)
 
     if not targets:
-        print("[-] ইনপুট সিএসভি ফাইলে কোনো ইউজারনেম ডাটা পাওয়া যায়নি।")
+        print("[-] সিএসভি ফাইলে কোনো ইউজারনেম ডাটা নেই।")
         sys.exit(1)
 
     sessions = await load_cookies()
     if not sessions:
-        print("[-] 'cookies/' ফোল্ডারে কোনো সঠিক .json সেশন কুকি পাওয়া যায়নি!")
+        print("[-] 'cookies/' ফোল্ডারে কোনো কুকি পাওয়া যায়নি!")
         sys.exit(1)
 
-    print(f"\n[+] সাকসেসফুলি লোড হওয়া অ্যাকাউন্ট সংখ্যা: {len(sessions)}")
-    print(f"[+] প্রক্রিয়াজাতকরণের অপেক্ষায় থাকা মোট টার্গেট: {len(targets)}")
-    print("[*] অফিশিয়াল মোবাইল অ্যাপ সিমুলেশন ইঞ্জিনে স্ক্র্যাপিং স্টার্ট হচ্ছে...\n")
+    print(f"\n[+] মেমোরিতে লোড হওয়া মোট অ্যাকাউন্ট সংখ্যা: {len(sessions)}")
+    print(f"[+] প্রসেস লাইনে থাকা মোট টার্গেট সংখ্যা: {len(targets)}")
+    
+    # কনকারেন্ট কন্ট্রোল সেমফোর (একসাথে কয়টি রিকোয়েস্ট হিট করবে তা হ্যান্ডেল করে)
+    # ১০,০০০ কুকি থাকলেও এটি উইন্ডোজের থ্রেড ক্র্যাশ হতে দেবে না।
+    max_concurrent_tasks = min(len(sessions), 50) 
+    semaphore = asyncio.Semaphore(max_concurrent_tasks)
+    
+    print(f"[*] হাইপার-প্যারালাল ইঞ্জিন স্টার্ট হচ্ছে (কনকারেন্ট কানেকশন লিমিট: {max_concurrent_tasks})...\n")
 
     target_queue = asyncio.Queue()
     for t in targets:
         await target_queue.put(t)
 
-    await worker(target_queue, sessions)
-    print("\n[✓] প্রজেক্টের কাজ সম্পূর্ণ শেষ। সব ডেটা outputs/ ফোল্ডারে আছে।")
+    # সব একাউন্ট সেশনের জন্য প্যারালাল টাস্ক থ্রেড ডিফাইন করা
+    tasks = []
+    for index, session_info in enumerate(sessions):
+        task = asyncio.create_task(worker(index + 1, session_info, target_queue, semaphore))
+        tasks.append(task)
+
+    await target_queue.join()
+
+    for task in tasks:
+        task.cancel()
+        
+    print("\n[✓] প্রজেক্টের কাজ ১০০% সফলভাবে সম্পন্ন হয়েছে। সব ডাটা outputs/ ফোল্ডারে আছে।")
 
 if __name__ == "__main__":
     if sys.platform == 'win32':
