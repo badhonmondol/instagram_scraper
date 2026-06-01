@@ -6,7 +6,7 @@ import aiohttp
 import sys
 import random
 
-# ১০০+ ভ্যারিয়েশনের রিয়েল অ্যান্ড্রয়েড ডিভাইস ও ইনস্টাগ্রাম অ্যাপ ইউজার-এজেন্ট জেনারেটর пул
+# ১০০+ ভ্যারিয়েশনের রিয়েল অ্যান্ড্রয়েড ডিভাইস ও ইনস্টাগ্রাম অ্যাপ ইউজার-এজেন্ট জেনারেটর пул
 DEVICE_MODELS = [
     "SM-G998B", "SM-A525F", "SM-G973F", "SM-N986B", "SM-X700", "Pixel 6 Pro", "Pixel 7", 
     "M2101K6G", "M2007J22G", "XIG02", "CPH2023", "CPH2207", "RMX2001", "RMX3363", "HD1903",
@@ -26,12 +26,12 @@ def generate_random_user_agent():
     return f"Instagram 319.0.0.35.80 Android ({ver}/{ver}; {dpi}; {res}; Samsung; {model}; {model}; qcom; en_US; {build_id})"
 
 async def load_cookies():
-    """মেমোরি লোড না বাড়িয়ে হাজার হাজার কুকি ফাইল ডাইনামিকলি রিড করার অপ্টিমাইজড মেথড"""
+    """মেমোরি লোড না বাড়িয়ে হাজার হাজার কুকি ফাইল ডাইনামিকলি রিড করার অপ্টিমাইজড মেথড"""
     cookie_sessions = []
     cookies_dir = os.path.join("cookies")
     
     if not os.path.exists(cookies_dir):
-        print(f"[-] 'cookies' ফোল্ডারটি পাওয়া যায়নি।")
+        print(f"[-] 'cookies' ফোল্ডারটি পাওয়া যায়নি।")
         return cookie_sessions
 
     files = [f for f in os.listdir(cookies_dir) if f.endswith(".json")]
@@ -58,9 +58,10 @@ async def load_cookies():
                 "jar": cookie_jar, 
                 "user_agent": generate_random_user_agent(),
                 "csrftoken": csrftoken,
-                "file_name": file
+                "file_name": file,
+                "is_alive": True  # কুকির লাইভ স্ট্যাটাস ট্র্যাকিং
             })
-        except Exception as e:
+        except Exception:
             continue
             
     return cookie_sessions
@@ -82,7 +83,7 @@ async def scrape_following(session, session_info, target_username, semaphore):
     """সেমফোর লক ব্যবহার করে সার্ভার রেট লিমিট এবং স্ক্র্যাপিং স্পিড ব্যালেন্স করার মেইন কোর"""
     async with semaphore:
         mobile_headers = {
-            "User-Agent": generate_random_user_agent(), # প্রতি রিকুয়েস্টে নতুন ইউজার এজেন্ট
+            "User-Agent": generate_random_user_agent(), # প্রতি রিকুয়েস্টে একদম ইউনিক মোবাইল ডিভাইস লুক
             "Accept-Language": "en-US",
             "X-IG-App-ID": "1217981644879628",
             "X-IG-Capabilities": "36f11f1f",
@@ -96,7 +97,7 @@ async def scrape_following(session, session_info, target_username, semaphore):
         
         if not target_id:
             print(f"[-] [{session_info['file_name']}] -> {target_username} ফেইলড (কুকি ডেড বা রেস্ট্রিকশন)।")
-            return False
+            return False, "DEAD"
 
         output_file = os.path.join("outputs", f"{target_username}_{target_id}.csv")
         columns = ["Pk", "Full_name", "Is_private", "Username", "Profile_pic", "Is_verified"]
@@ -117,6 +118,8 @@ async def scrape_following(session, session_info, target_username, semaphore):
                         url = f"https://i.instagram.com/api/v1/friendships/{target_id}/following/?count=50"
                     
                     async with session.get(url, headers=mobile_headers, timeout=15) as response:
+                        if response.status == 429:
+                            return False, "RATE_LIMIT"
                         if response.status != 200:
                             break
                         
@@ -144,32 +147,44 @@ async def scrape_following(session, session_info, target_username, semaphore):
                         if not max_id:
                             has_more = False
                             
-                        await asyncio.sleep(0.1) # সুপার ফাস্ট স্পিড গ্যাপ
+                        await asyncio.sleep(0.1) # আল্ট্রা সুপার ফাস্ট ক্লাউড স্পিড গ্যাপ
                         
                 if total_scraped > 0:
                     print(f"[✓] সফল! [{session_info['file_name']}] -> {target_username} এর {total_scraped} টি ডাটা এক্সপোর্টড।")
-                    return True
+                    return True, "SUCCESS"
                 else:
-                    return False
+                    return False, "NO_DATA"
                 
         except Exception:
-            return False
+            return False, "ERROR"
 
-async def worker(worker_id, session_info, target_queue, semaphore):
-    """হাজার হাজার কুকির জন্য এক ডেডিকেটেড হাইপার-লুপ ওয়ার্কার"""
+async def worker(worker_id, session_info, target_queue, semaphore, sessions_list):
+    """হাজার হাজার কুকির জন্য ডেডিকেটেড হাইপার-লুপ ওয়ার্কার (কোনো কুকি বসে থাকবে না)"""
     async with aiohttp.ClientSession(cookie_jar=session_info["jar"]) as session:
         while not target_queue.empty():
+            # চেক করা হচ্ছে কোনো লাইভ কুকি এখনো অবশিষ্ট আছে কিনা
+            active_sessions = [s for s in sessions_list if s["is_alive"]]
+            if not active_sessions:
+                break
+
             target_username = await target_queue.get()
             try:
-                success = await scrape_following(session, session_info, target_username, semaphore)
+                success, status = await scrape_following(session, session_info, target_username, semaphore)
                 if not success:
-                    # ফেইল করলে টার্গেটটি পুনরায় ব্যাক-কিউতে চলে যাবে
-                    await target_queue.put(target_username)
-                    await asyncio.sleep(1)
+                    if status in ["DEAD", "RATE_LIMIT"]:
+                        print(f"[-] [কুকি ফ্ল্যাগড] -> {session_info['file_name']} ব্লক/ডেড হয়েছে। এটি বাদ দিয়ে বাকিগুলো সচল রাখা হচ্ছে।")
+                        session_info["is_alive"] = False
+                        await target_queue.put(target_username) # টার্গেটটি আবার কিউতে ফেরত পাঠানো হলো
+                        break # এই ওয়ার্কারটি বন্ধ হয়ে যাবে, বাকিরা কাজ করতে থাকবে
+                    else:
+                        await target_queue.put(target_username)
+                        await asyncio.sleep(1)
             except Exception:
                 await target_queue.put(target_username)
             finally:
                 target_queue.task_done()
+                
+        session_info["is_alive"] = False
 
 async def main():
     input_file_name = input("আপনার ইনপুট CSV ফাইলের নাম লিখুন (যেমন Profiles.csv): ").strip()
@@ -194,40 +209,37 @@ async def main():
         print("[-] সিএসভি ফাইলে কোনো ইউজারনেম ডাটা নেই।")
         sys.exit(1)
 
-    # ------------------ রেজুমে সিস্টেম (NEW ADDED) ------------------
-    # outputs/ ফোল্ডারে ইতিমধ্যে তৈরি হওয়া ফাইলের ইউজারনেমগুলো চেক করা হচ্ছে
+    # ------------------ রেজুমে সিস্টেম ------------------
     completed_targets = set()
     outputs_dir = "outputs"
     if os.path.exists(outputs_dir):
         for filename in os.listdir(outputs_dir):
             if filename.endswith(".csv"):
-                # ফাইল ফরম্যাট: username_id.csv থেকে username অংশটি আলাদা করা হচ্ছে
                 parts = filename.rsplit("_", 1)
                 if len(parts) == 2:
                     completed_targets.add(parts[0])
 
-    # মেইন টার্গেট লিস্ট থেকে আগের করা কাজগুলো বাদ দেওয়া হচ্ছে
     filtered_targets = [t for t in targets if t not in completed_targets]
     skipped_count = len(targets) - len(filtered_targets)
     # ---------------------------------------------------------------
 
     sessions = await load_cookies()
     if not sessions:
-        print("[-] 'cookies/' ফোল্ডারে কোনো কুকি পাওয়া যায়নি!")
+        print("[-] 'cookies/' ফোল্ডারে কোনো কুকি পাওয়া যায়নি!")
         sys.exit(1)
 
-    print(f"\n[+] মেমোরিতে লোড হওয়া মোট অ্যাকাউন্ট সংখ্যা: {len(sessions)}")
+    print(f"\n[+] মেমোরিতে লোড হওয়া মোট অ্যাকাউন্ট সংখ্যা: {len(sessions)}")
     print(f"[+] প্রসেস লাইনে থাকা মোট টার্গেট সংখ্যা: {len(targets)}")
     if skipped_count > 0:
-        print(f"[→] রেজুমে সিস্টেম: {skipped_count} টি টার্গেটের ডেটা আগে থেকেই 'outputs/' ফোল্ডারে থাকায় স্কিপ করা হয়েছে।")
+        print(f"[→] রেজুমে সিস্টেম: {skipped_count} টি টার্গেটের ডেটা আগে থেকেই 'outputs/' ফোল্ডারে থাকায় স্কিপ করা হয়েছে।")
     print(f"[+] বর্তমানে রান হবে: {len(filtered_targets)} টি টার্গেট")
     
     if not filtered_targets:
         print("[✓] সব টার্গেটের কাজ আগে থেকেই সম্পন্ন করা আছে!")
         sys.exit(0)
 
-    # কনকারেন্ট কন্ট্রোল সেমফোর
-    max_concurrent_tasks = min(len(sessions), 50) 
+    # আপনার হাজার হাজার কুকির সবগুলো যেন একসাথে কাজ করতে পারে, তাই কানেকশন লিমিট বাড়িয়ে ১০০ করা হলো
+    max_concurrent_tasks = min(len(sessions), 100) 
     semaphore = asyncio.Semaphore(max_concurrent_tasks)
     
     print(f"[*] হাইপার-প্যারালাল ইঞ্জিন স্টার্ট হচ্ছে (কনকারেন্ট কানেকশন লিমিট: {max_concurrent_tasks})...\n")
@@ -236,10 +248,10 @@ async def main():
     for t in filtered_targets:
         await target_queue.put(t)
 
-    # সব একাউন্ট সেশনের জন্য প্যারালাল টাস্ক থ্রেড ডিফাইন করা
+    # সব একাউন্ট সেশনের জন্য প্যারালাল টাস্ক থ্রেড ডিফাইন করা (কোনো কুকি বসে থাকবে না)
     tasks = []
     for index, session_info in enumerate(sessions):
-        task = asyncio.create_task(worker(index + 1, session_info, target_queue, semaphore))
+        task = asyncio.create_task(worker(index + 1, session_info, target_queue, semaphore, sessions))
         tasks.append(task)
 
     await target_queue.join()
@@ -247,7 +259,7 @@ async def main():
     for task in tasks:
         task.cancel()
         
-    print("\n[✓] প্রজেক্টের কাজ ১০০% সফলভাবে সম্পন্ন হয়েছে। সব ডাটা outputs/ ফোল্ডারে আছে।")
+    print("\n[✓] প্রজেক্টের কাজ ১০০% সফলভাবে সম্পন্ন হয়েছে। সব ডাটা outputs/ ফোল্ডারে আছে।")
 
 if __name__ == "__main__":
     if sys.platform == 'win32':
