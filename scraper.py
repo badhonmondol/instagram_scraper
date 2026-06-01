@@ -6,7 +6,7 @@ import aiohttp
 import sys
 import random
 
-# ১০০+ ভ্যারিয়েশনের রিয়েল অ্যান্ড্রয়েড ডিভাইস ও ইনস্টাগ্রাম অ্যাপ ইউজার-এজেন্ট জেনারেটর পুল
+# ১০০+ ভ্যারিয়েশনের রিয়েল অ্যান্ড্রয়েড ডিভাইস ও ইনস্টাগ্রাম অ্যাপ ইউজার-এজেন্ট জেনারেটর пул
 DEVICE_MODELS = [
     "SM-G998B", "SM-A525F", "SM-G973F", "SM-N986B", "SM-X700", "Pixel 6 Pro", "Pixel 7", 
     "M2101K6G", "M2007J22G", "XIG02", "CPH2023", "CPH2207", "RMX2001", "RMX3363", "HD1903",
@@ -194,6 +194,23 @@ async def main():
         print("[-] সিএসভি ফাইলে কোনো ইউজারনেম ডাটা নেই।")
         sys.exit(1)
 
+    # ------------------ রেজুমে সিস্টেম (NEW ADDED) ------------------
+    # outputs/ ফোল্ডারে ইতিমধ্যে তৈরি হওয়া ফাইলের ইউজারনেমগুলো চেক করা হচ্ছে
+    completed_targets = set()
+    outputs_dir = "outputs"
+    if os.path.exists(outputs_dir):
+        for filename in os.listdir(outputs_dir):
+            if filename.endswith(".csv"):
+                # ফাইল ফরম্যাট: username_id.csv থেকে username অংশটি আলাদা করা হচ্ছে
+                parts = filename.rsplit("_", 1)
+                if len(parts) == 2:
+                    completed_targets.add(parts[0])
+
+    # মেইন টার্গেট লিস্ট থেকে আগের করা কাজগুলো বাদ দেওয়া হচ্ছে
+    filtered_targets = [t for t in targets if t not in completed_targets]
+    skipped_count = len(targets) - len(filtered_targets)
+    # ---------------------------------------------------------------
+
     sessions = await load_cookies()
     if not sessions:
         print("[-] 'cookies/' ফোল্ডারে কোনো কুকি পাওয়া যায়নি!")
@@ -201,16 +218,22 @@ async def main():
 
     print(f"\n[+] মেমোরিতে লোড হওয়া মোট অ্যাকাউন্ট সংখ্যা: {len(sessions)}")
     print(f"[+] প্রসেস লাইনে থাকা মোট টার্গেট সংখ্যা: {len(targets)}")
+    if skipped_count > 0:
+        print(f"[→] রেজুমে সিস্টেম: {skipped_count} টি টার্গেটের ডেটা আগে থেকেই 'outputs/' ফোল্ডারে থাকায় স্কিপ করা হয়েছে।")
+    print(f"[+] বর্তমানে রান হবে: {len(filtered_targets)} টি টার্গেট")
     
-    # কনকারেন্ট কন্ট্রোল সেমফোর (একসাথে কয়টি রিকোয়েস্ট হিট করবে তা হ্যান্ডেল করে)
-    # ১০,০০০ কুকি থাকলেও এটি উইন্ডোজের থ্রেড ক্র্যাশ হতে দেবে না।
+    if not filtered_targets:
+        print("[✓] সব টার্গেটের কাজ আগে থেকেই সম্পন্ন করা আছে!")
+        sys.exit(0)
+
+    # কনকারেন্ট কন্ট্রোল সেমফোর
     max_concurrent_tasks = min(len(sessions), 50) 
     semaphore = asyncio.Semaphore(max_concurrent_tasks)
     
     print(f"[*] হাইপার-প্যারালাল ইঞ্জিন স্টার্ট হচ্ছে (কনকারেন্ট কানেকশন লিমিট: {max_concurrent_tasks})...\n")
 
     target_queue = asyncio.Queue()
-    for t in targets:
+    for t in filtered_targets:
         await target_queue.put(t)
 
     # সব একাউন্ট সেশনের জন্য প্যারালাল টাস্ক থ্রেড ডিফাইন করা
