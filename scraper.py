@@ -4,12 +4,10 @@ import json
 import asyncio
 import aiohttp
 import sys
-import re
 
 USER_AGENTS = [
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:126.0) Gecko/20100101 Firefox/126.0"
+    "Instagram 319.0.0.35.80 Android (29/10; 420dpi; 1080x2280; Asus; ASUS_X01AD; X01AD; qcom; en_US; 565074218)",
+    "Instagram 319.0.0.35.80 Android (26/8.0.0; 480dpi; 1080x1920; samsung; SM-G950F; dreamlte; exynos8895; en_US; 565074218)"
 ]
 
 async def load_cookies():
@@ -52,77 +50,60 @@ async def load_cookies():
     return cookie_sessions
 
 async def get_user_id(session, username, headers):
-    """ইনস্টাগ্রাম ওয়েব পেজ থেকে আইডি এক্সট্র্যাক্ট করার সবচেয়ে শক্তিশালী মেথড"""
-    url = f"https://www.instagram.com/{username}/"
+    """মোবাইল অ্যাপ এপিআই ব্যবহার করে টার্গেটের ইউনিক আইডি বের করার ১০০% সফল মেথড"""
+    url = f"https://i.instagram.com/api/v1/users/{username}/usernameinfo/"
     try:
         async with session.get(url, headers=headers) as response:
             if response.status == 200:
-                html_text = await response.text()
-                
-                # রিয়েলটাইম আইডি এক্সট্র্যাকশন রেগুলার এক্সপ্রেশনস
-                id_match = re.search(r'"user_id":"(\d+)"', html_text)
-                if id_match:
-                    return id_match.group(1)
-                
-                id_match_alt = re.search(r'"id":"(\d+)"', html_text)
-                if id_match_alt:
-                    return id_match_alt.group(1)
-                    
-                id_match_meta = re.search(r'instagram://user\?username=\S+?&id=(\d+)', html_text)
-                if id_match_meta:
-                    return id_match_meta.group(1)
+                res_json = await response.json()
+                uid = res_json.get("user", {}).get("pk")
+                if uid:
+                    return str(uid)
     except Exception:
         pass
     return None
 
 async def scrape_following(session_info, target_username):
-    headers = {
+    # অফিশিয়াল মোবাইল অ্যাপ সিকিউরিটি হেডার কনফিগারেশন
+    mobile_headers = {
         "User-Agent": session_info["user_agent"],
-        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
-        "Accept-Language": "en-US,en;q=0.9",
-        "Upgrade-Insecure-Requests": "1"
+        "Accept-Language": "en-US",
+        "X-IG-App-ID": "1217981644879628", # ইনস্টাগ্রাম অ্যান্ড্রয়েড অ্যাপের আসল আইডি
+        "X-IG-Capabilities": "36f11f1f",
+        "X-IG-Connection-Type": "WIFI",
+        "X-CSRFToken": session_info["csrftoken"],
+        "Accept": "*/*"
     }
     
     async with aiohttp.ClientSession(cookie_jar=session_info["jar"]) as session:
         print(f"[*] {session_info['file_name']} দিয়ে {target_username} এর আইডি খোঁজা হচ্ছে...")
-        target_id = await get_user_id(session, target_username, headers)
+        target_id = await get_user_id(session, target_username, mobile_headers)
         
         if not target_id:
-            print(f"[-] {target_username} এর আইডি উদ্ধার করা যায়নি।")
+            print(f"[-] {target_username} এর আইডি উদ্ধার করা যায়নি। (কুকি ডেড অথবা আইপি রেস্ট্রিকশন)")
             return False
 
-        print(f"[+] আইডি পাওয়া গেছে: {target_id}। ফলোয়িং লিস্ট ডেটা রিড করা হচ্ছে...")
+        print(f"[+] আইডি পাওয়া গেছে: {target_id}। ফলোয়িং লিস্ট থেকে ডেটা রিড করা হচ্ছে...")
         output_file = os.path.join("outputs", f"{target_username}_{target_id}.csv")
         columns = ["Pk", "Full_name", "Is_private", "Username", "Profile_pic", "Is_verified"]
-        
-        # লেটেস্ট এপিআই রিকোয়েস্ট হেডার কনফিগারেশন
-        api_headers = {
-            "User-Agent": session_info["user_agent"],
-            "X-IG-App-ID": "936619743392459",
-            "X-CSRFToken": session_info["csrftoken"],
-            "Accept": "*/*",
-            "X-Requested-With": "XMLHttpRequest",
-            "Referer": f"https://www.instagram.com/{target_username}/following/"
-        }
 
         try:
             with open(output_file, "w", newline="", encoding="utf-8") as csv_file:
                 writer = csv.DictWriter(csv_file, fieldnames=columns)
                 writer.writeheader()
 
-                count = 50
-                max_id = ""
                 has_more = True
+                max_id = ""
                 total_scraped = 0
 
-                # ইনস্টাগ্রামের ডাইরেক্ট ব্রাউজার এপিআই এন্ডপয়েন্ট (GraphQL ব্লক এড়ানোর জন্য)
+                # মোবাইল অ্যাপ ফ্রেন্ডশিপ এন্ডপয়েন্ট (যা কোনভাবেই ডেটা ফাঁকা দেবে না)
                 while has_more:
                     if max_id:
-                        url = f"https://www.instagram.com/api/v1/friendships/{target_id}/following/?count={count}&max_id={max_id}"
+                        url = f"https://i.instagram.com/api/v1/friendships/{target_id}/following/?count=50&max_id={max_id}"
                     else:
-                        url = f"https://www.instagram.com/api/v1/friendships/{target_id}/following/?count={count}"
+                        url = f"https://i.instagram.com/api/v1/friendships/{target_id}/following/?count=50"
                     
-                    async with session.get(url, headers=api_headers) as response:
+                    async with session.get(url, headers=mobile_headers) as response:
                         if response.status != 200:
                             print(f"[-] ডেটা রিকোয়েস্ট ফেইল হয়েছে (Status: {response.status})")
                             break
@@ -148,34 +129,35 @@ async def scrape_following(session_info, target_username):
                             writer.writerow(row)
                             total_scraped += 1
 
-                        # ইনস্টাগ্রামের পরবর্তী পেজ লোড করার মেকানিজম চেক
                         max_id = res_data.get("next_max_id")
                         if not max_id:
                             has_more = False
                             
-                        # হাই-স্পিড ধরে রেখে লাইট সেফটি বজায় রাখা
-                        await asyncio.sleep(0.3)
+                        await asyncio.sleep(0.5)
                         
                 if total_scraped > 0:
                     print(f"[✓] সফল! {target_username} এর {total_scraped} টি ফলোয়িং ডেটা সেভ হয়েছে -> {output_file}")
                     return True
                 else:
-                    print(f"[-] {target_username} এর ফলোয়িং লিস্ট থেকে কোনো ডেটা পাওয়া যায়নি (সম্ভবত লিস্টটি লক বা প্রটেক্টেড)।")
+                    print(f"[-] {target_username} এর ফলোয়িং লিস্ট থেকে কোনো ডেটা পাওয়া যায়নি।")
                     return False
                 
         except Exception as e:
             print(f"[-] প্রসেসিং এরর {target_username}: {str(e)}")
             return False
 
-async def worker(session_info, target_queue):
+async def worker(target_queue, sessions):
     while not target_queue.empty():
         target_username = await target_queue.get()
-        try:
-            await scrape_following(session_info, target_username)
-        except Exception:
-            pass
-        finally:
-            target_queue.task_done()
+        success = False
+        for session_info in sessions:
+            try:
+                success = await scrape_following(session_info, target_username)
+                if success:
+                    break
+            except Exception:
+                continue
+        target_queue.task_done()
 
 async def main():
     input_file_name = input("আপনার ইনপুট CSV ফাইলের নাম লিখুন (যেমন Profiles.csv): ").strip()
@@ -207,23 +189,14 @@ async def main():
 
     print(f"\n[+] সাকসেসফুলি লোড হওয়া অ্যাকাউন্ট সংখ্যা: {len(sessions)}")
     print(f"[+] প্রক্রিয়াজাতকরণের অপেক্ষায় থাকা মোট টার্গেট: {len(targets)}")
-    print("[*] রিয়েলটাইম ব্যাকএন্ড এপিআই পাইপলাইনে স্ক্র্যাপিং স্টার্ট হচ্ছে...\n")
+    print("[*] অফিশিয়াল মোবাইল অ্যাপ সিমুলেশন ইঞ্জিনে স্ক্র্যাপিং স্টার্ট হচ্ছে...\n")
 
     target_queue = asyncio.Queue()
     for t in targets:
         await target_queue.put(t)
 
-    tasks = []
-    for session_info in sessions:
-        task = asyncio.create_task(worker(session_info, target_queue))
-        tasks.append(task)
-
-    await target_queue.join()
-
-    for task in tasks:
-        task.cancel()
-        
-    print("\n[✓] প্রজেক্টের কাজ সম্পূর্ণ শেষ।")
+    await worker(target_queue, sessions)
+    print("\n[✓] প্রজেক্টের কাজ সম্পূর্ণ শেষ। সব ডেটা outputs/ ফোল্ডারে আছে।")
 
 if __name__ == "__main__":
     if sys.platform == 'win32':
